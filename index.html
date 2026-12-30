@@ -1,0 +1,1071 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VulnScan — Vulnerability Scanner</title>
+<style>
+
+  :root {
+    --bg:        #080c18;
+    --surface:   #0d1220;
+    --surface2:  #111827;
+    --border:    #1e2a3a;
+    --green:     #00ff88;
+    --green-dim: #00cc6a;
+    --red:       #ff3b5c;
+    --orange:    #ff8c42;
+    --yellow:    #ffd166;
+    --blue:      #4fc3f7;
+    --muted:     #4a6078;
+    --text:      #c8d8e8;
+    --text-dim:  #6b7f94;
+    --mono:      'JetBrains Mono', monospace;
+    --sans:      'Inter', sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    display: grid;
+    grid-template-rows: auto 1fr;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 32px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .logo {
+    width: 36px; height: 36px;
+    position: relative;
+  }
+  .logo-ring {
+    width: 100%; height: 100%;
+    border: 2px solid var(--green);
+    border-radius: 50%;
+    position: absolute;
+    animation: pulse-ring 2s ease-out infinite;
+  }
+  .logo-ring:nth-child(2) { animation-delay: 0.6s; opacity: 0.6; transform: scale(0.6); }
+  .logo-dot {
+    width: 8px; height: 8px;
+    background: var(--green);
+    border-radius: 50%;
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 12px var(--green);
+  }
+  @keyframes pulse-ring {
+    0%   { transform: scale(0.5); opacity: 0.9; }
+    100% { transform: scale(1.4); opacity: 0; }
+  }
+  h1 {
+    font-family: var(--mono);
+    font-size: 1.1rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: var(--green);
+    text-transform: uppercase;
+  }
+  h1 span { color: var(--text-dim); font-weight: 300; }
+  .status-badge {
+    margin-left: auto;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.08em;
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-dim);
+  }
+  .status-badge.scanning { border-color: var(--green); color: var(--green); animation: blink 1s step-end infinite; }
+  @keyframes blink { 50% { opacity: 0.4; } }
+
+  /* ── Layout ── */
+  .layout {
+    display: grid;
+    grid-template-columns: 320px 1fr;
+    height: calc(100vh - 73px);
+    overflow: hidden;
+  }
+
+  /* ── Sidebar ── */
+  aside {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 24px;
+    gap: 24px;
+  }
+
+  .panel-label {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.15em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+
+  .input-group { display: flex; flex-direction: column; gap: 8px; }
+  .input-group label {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--text-dim);
+    letter-spacing: 0.06em;
+  }
+  .input-group input, .input-group select {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    padding: 9px 12px;
+    outline: none;
+    transition: border-color 0.2s;
+    width: 100%;
+  }
+  .input-group input:focus, .input-group select:focus {
+    border-color: var(--green);
+  }
+  .port-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  .checkboxes { display: flex; flex-direction: column; gap: 8px; }
+  .check-item { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+  .check-item input[type=checkbox] { accent-color: var(--green); width: 14px; height: 14px; cursor: pointer; }
+  .check-item span { font-family: var(--mono); font-size: 0.8rem; color: var(--text-dim); }
+
+  .btn-scan {
+    background: transparent;
+    border: 2px solid var(--green);
+    border-radius: 8px;
+    color: var(--green);
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 0.85rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    padding: 12px;
+    text-transform: uppercase;
+    transition: all 0.2s;
+    width: 100%;
+    position: relative;
+    overflow: hidden;
+  }
+  .btn-scan::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--green);
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .btn-scan:hover::before { opacity: 0.08; }
+  .btn-scan:active::before { opacity: 0.15; }
+  .btn-scan:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .scan-progress {
+    display: none;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .scan-progress.visible { display: flex; }
+  .progress-bar-wrap {
+    background: var(--surface2);
+    border-radius: 4px;
+    height: 4px;
+    overflow: hidden;
+  }
+  .progress-bar {
+    height: 100%;
+    background: var(--green);
+    width: 0%;
+    transition: width 0.3s ease;
+    box-shadow: 0 0 8px var(--green);
+  }
+  .progress-label {
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    color: var(--green);
+  }
+
+  /* Summary cards */
+  .summary-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .sev-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sev-card .sev-count {
+    font-family: var(--mono);
+    font-size: 1.4rem;
+    font-weight: 700;
+  }
+  .sev-card .sev-label {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+  }
+  .sev-card.critical { border-color: var(--red);    } .sev-card.critical .sev-count { color: var(--red); }
+  .sev-card.high     { border-color: var(--orange);  } .sev-card.high    .sev-count { color: var(--orange); }
+  .sev-card.medium   { border-color: var(--yellow);  } .sev-card.medium  .sev-count { color: var(--yellow); }
+  .sev-card.low      { border-color: var(--blue);    } .sev-card.low     .sev-count { color: var(--blue); }
+
+  /* Port tags */
+  .port-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .port-tag {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    padding: 3px 8px;
+    border-radius: 4px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+  }
+  .port-tag.danger { border-color: var(--red); color: var(--red); background: rgba(255,59,92,0.08); }
+
+  /* ── Main Panel ── */
+  main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .main-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    padding: 0 24px;
+  }
+  .tab-btn {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    padding: 14px 18px 12px;
+    text-transform: uppercase;
+    transition: all 0.15s;
+  }
+  .tab-btn.active {
+    border-bottom-color: var(--green);
+    color: var(--green);
+  }
+  .tab-btn:hover:not(.active) { color: var(--text); }
+
+  .tab-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px;
+  }
+
+  /* Empty state */
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    gap: 16px;
+    color: var(--muted);
+  }
+  .empty-icon {
+    width: 80px; height: 80px;
+    border: 2px solid var(--border);
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 2rem;
+  }
+  .empty-state p { font-family: var(--mono); font-size: 0.8rem; letter-spacing: 0.08em; }
+
+  /* Finding cards */
+  .findings-list { display: flex; flex-direction: column; gap: 12px; }
+  .finding-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    transition: border-color 0.2s;
+    animation: slideIn 0.3s ease;
+  }
+  @keyframes slideIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .finding-card:hover { border-color: var(--muted); }
+  .finding-header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .sev-badge {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    padding: 3px 8px;
+    border-radius: 4px;
+    text-transform: uppercase;
+  }
+  .sev-badge.critical { background: rgba(255,59,92,0.15);  color: var(--red); }
+  .sev-badge.high     { background: rgba(255,140,66,0.15); color: var(--orange); }
+  .sev-badge.medium   { background: rgba(255,209,102,0.15);color: var(--yellow); }
+  .sev-badge.low      { background: rgba(79,195,247,0.15); color: var(--blue); }
+  .sev-badge.info     { background: rgba(100,116,139,0.15);color: var(--muted); }
+  .cat-badge {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    padding: 2px 7px;
+    border-radius: 4px;
+  }
+  .finding-title {
+    font-weight: 600;
+    font-size: 0.9rem;
+    color: var(--text);
+    flex: 1;
+  }
+  .finding-detail {
+    font-size: 0.82rem;
+    color: var(--text-dim);
+    margin-bottom: 6px;
+    line-height: 1.5;
+  }
+  .finding-rec {
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    color: var(--green-dim);
+    background: rgba(0,255,136,0.05);
+    border-left: 2px solid var(--green-dim);
+    padding: 6px 10px;
+    border-radius: 0 4px 4px 0;
+    line-height: 1.5;
+  }
+
+  /* Terminal log */
+  .terminal {
+    background: #050810;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    line-height: 1.7;
+    overflow-y: auto;
+    padding: 16px 20px;
+    height: 100%;
+    max-height: 500px;
+  }
+  .terminal .log-line { color: var(--text-dim); }
+  .terminal .log-line.ok { color: var(--green); }
+  .terminal .log-line.warn { color: var(--orange); }
+  .terminal .log-line.err { color: var(--red); }
+  .terminal .log-line.info { color: var(--blue); }
+  .cursor {
+    display: inline-block;
+    width: 8px; height: 14px;
+    background: var(--green);
+    animation: blink 0.8s step-end infinite;
+    vertical-align: middle;
+    margin-left: 2px;
+  }
+
+  /* JSON tab */
+  .json-view {
+    background: #050810;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    line-height: 1.6;
+    overflow: auto;
+    padding: 16px 20px;
+    white-space: pre;
+    color: var(--text-dim);
+  }
+  .json-key   { color: #7ec8e3; }
+  .json-str   { color: #98e06e; }
+  .json-num   { color: var(--orange); }
+  .json-bool  { color: var(--yellow); }
+
+  /* Scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* Filter bar */
+  .filter-bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+  }
+  .filter-btn {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+    padding: 5px 12px;
+    transition: all 0.15s;
+  }
+  .filter-btn.active { border-color: var(--green); color: var(--green); background: rgba(0,255,136,0.06); }
+  .filter-btn:hover:not(.active) { border-color: var(--muted); color: var(--text); }
+
+  .export-btn {
+    margin-left: auto;
+    background: transparent;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text-dim);
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    padding: 5px 12px;
+    transition: all 0.15s;
+  }
+  .export-btn:hover { border-color: var(--green); color: var(--green); }
+
+  .tab-pane { display: none; height: 100%; }
+  .tab-pane.active { display: flex; flex-direction: column; }
+
+  .terminal .log-line { white-space: pre-wrap; }
+  aside > * { flex-shrink: 0; }
+  .sim-tag, .skip-note { font-family: var(--mono); color: var(--yellow); border: 1px dashed var(--yellow); border-radius: 4px; }
+  .sim-tag { font-size: 0.65rem; padding: 4px 8px; }
+  .skip-note { font-size: 0.76rem; line-height: 1.6; padding: 8px 12px; margin-bottom: 12px; }
+  @media (max-width: 720px) {
+    header { flex-wrap: wrap; padding: 14px 16px; }
+    .layout { grid-template-columns: minmax(0, 1fr); height: auto; overflow: visible; }
+    aside { border-right: none; border-bottom: 1px solid var(--border); padding: 16px; overflow: visible; }
+    main, .tab-content { overflow: visible; }
+    .tab-content { padding: 16px; }
+    .finding-header { flex-wrap: wrap; }
+    .finding-title { flex-basis: 100%; }
+    .finding-card { overflow-wrap: anywhere; }
+  }
+  .hint { font-family: var(--mono); font-size: 0.72rem; line-height: 1.5; color: var(--yellow); white-space: pre-line; }
+  .hint:empty { display: none; }
+  .btn-stop { border-color: var(--red); color: var(--red); }
+  .btn-stop::before { background: var(--red); }
+  #scanBtn { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #scanBtn .wave { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--green); fill-opacity: 0.28; pointer-events: none; }
+  #scanBtn span { position: relative; }
+  #scanBtn.filling { color: #fff; }
+  .burst-ring { position: fixed; z-index: 20; pointer-events: none; border: 2px solid var(--green); border-radius: 8px; box-shadow: 0 0 16px var(--green); }
+  .progress-head { display: flex; justify-content: space-between; gap: 8px; }
+  .progress-wave { width: 100%; height: 20px; fill: none; stroke-width: 2.5; stroke-linecap: round; }
+  .progress-wave path { vector-effect: non-scaling-stroke; }
+  #waveDone { stroke: var(--green); filter: drop-shadow(0 0 4px var(--green)); }
+  #waveTrack { stroke: var(--muted); }
+  main .scan-progress { gap: 10px; padding: 20px 24px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .scan-title { font-family: var(--mono); font-size: 1rem; overflow-wrap: anywhere; }
+  main .progress-head { align-items: flex-end; }
+  #progressPct { font-size: 1.8rem; font-weight: 700; line-height: 1; }
+  main .progress-wave { height: 36px; flex-shrink: 0; }
+  main .btn-stop { width: auto; align-self: flex-start; padding: 8px 20px; }
+  @media (max-width: 720px) { main { min-height: 100vh; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-ring"></div>
+    <div class="logo-ring"></div>
+    <div class="logo-dot"></div>
+  </div>
+  <h1>VulnScan <span>/ Scanner</span></h1>
+  
+  <div class="status-badge" id="statusBadge">IDLE</div>
+</header>
+
+<div class="layout">
+
+  <!-- ── Sidebar ── -->
+  <aside>
+    <div>
+      <div class="panel-label">Target</div>
+      <div class="input-group">
+        <label>Hostname / IP Address</label>
+        <input type="text" id="targetInput" placeholder="e.g. scanme.nmap.org" value="scanme.nmap.org" onkeydown="if(event.key==='Enter'){event.preventDefault(); document.getElementById('scanBtn').focus();}">
+      </div>
+    </div>
+
+    <div>
+      <div class="panel-label">Port Range</div>
+      <div class="input-group">
+        <div class="port-row">
+          <div>
+            <label>Start</label>
+            <input type="number" id="portStart" value="1" min="1" max="65535">
+          </div>
+          <div>
+            <label>End</label>
+            <input type="number" id="portEnd" value="1024" min="1" max="65535">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel-label">Scan Modules</div>
+      <div class="checkboxes">
+        <label class="check-item">
+          <input type="checkbox" id="chkPorts" checked>
+          <span>Port Scanning</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" id="chkWeakProto" checked>
+          <span>Weak Protocols</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" id="chkHeaders" checked>
+          <span>HTTP Security Headers</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" id="chkVersions" checked>
+          <span>Software Versions</span>
+        </label>
+        <label class="check-item">
+          <input type="checkbox" id="chkSSL">
+          <span>SSL/TLS Certificate</span>
+        </label>
+      </div>
+    </div>
+
+    <button type="button" class="btn-scan" id="scanBtn">
+      <svg class="wave" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path id="waveBack"/><path id="waveFront"/></svg>
+      <span>▶ Hold to Start Scan</span>
+    </button>
+    <div class="hint" id="hint" role="status"></div>
+
+    <!-- Summary -->
+    <div id="summarySection" style="display:none">
+      <div class="panel-label">Summary</div>
+      <div class="summary-grid">
+        <div class="sev-card critical"><span class="sev-count" id="cntCritical">0</span><span class="sev-label">CRITICAL</span></div>
+        <div class="sev-card high">   <span class="sev-count" id="cntHigh">0</span>    <span class="sev-label">HIGH</span></div>
+        <div class="sev-card medium"> <span class="sev-count" id="cntMedium">0</span>  <span class="sev-label">MEDIUM</span></div>
+        <div class="sev-card low">    <span class="sev-count" id="cntLow">0</span>     <span class="sev-label">LOW</span></div>
+      </div>
+    </div>
+
+    <!-- Open Ports -->
+    <div id="portsSection" style="display:none">
+      <div class="panel-label">Open Ports</div>
+      <div class="port-tags" id="portTags"></div>
+    </div>
+    <div class="input-group">
+      <div class="panel-label">History</div>
+      <select id="historySelect" aria-label="Past scans"></select>
+      <div class="hint" id="diffNote"></div>
+      <button class="export-btn" id="clearHistory">Clear history</button>
+    </div>
+  </aside>
+
+  <!-- ── Main ── -->
+  <main>
+    <div class="main-tabs">
+      <button class="tab-btn active" onclick="switchTab('findings')">Findings</button>
+      <button class="tab-btn" onclick="switchTab('terminal')">Terminal</button>
+      <button class="tab-btn" onclick="switchTab('json')">JSON Report</button>
+    </div>
+
+    <div class="scan-progress" id="scanProgress">
+      <div class="scan-title" id="scanTitle"></div>
+      <div class="progress-head"><span class="progress-label" id="progressLabel">Initializing…</span><span class="progress-label" id="progressPct">0%</span></div>
+      <svg class="progress-wave" viewBox="0 0 300 20" preserveAspectRatio="none" aria-hidden="true"><path id="waveTrack"/><path id="waveDone"/></svg>
+    <button class="btn-scan btn-stop" id="stopBtn" style="display:none">■ Stop Scan</button>
+    </div>
+
+    <div class="tab-content">
+
+      <!-- Findings -->
+      <div class="tab-pane active" id="tab-findings">
+        <div id="emptyState" class="empty-state">
+          <div class="empty-icon">🛡</div>
+          <p>Configure a target and run a scan</p>
+        </div>
+        <div id="findingsWrap" style="display:none; flex-direction:column; height:100%">
+          <div class="filter-bar" id="filterBar">
+            <button class="filter-btn active" onclick="setFilter('ALL', this)">All</button>
+            <button class="filter-btn" onclick="setFilter('CRITICAL', this)">Critical</button>
+            <button class="filter-btn" onclick="setFilter('HIGH', this)">High</button>
+            <button class="filter-btn" onclick="setFilter('MEDIUM', this)">Medium</button>
+            <button class="filter-btn" onclick="setFilter('LOW', this)">Low</button>
+            <button class="filter-btn" onclick="setFilter('INFO', this)">Info</button>
+            <button class="export-btn" onclick="exportJSON()">⬇ Export JSON</button>
+          </div>
+          <div class="skip-note" id="skipNote" style="display:none"></div>
+          <div class="findings-list" id="findingsList"></div>
+        </div>
+      </div>
+
+      <!-- Terminal -->
+      <div class="tab-pane" id="tab-terminal">
+        <div class="terminal" id="terminalLog">
+          <span class="log-line info">VulnScan v1.0  —  ready.</span><br>
+          <span class="cursor"></span>
+        </div>
+      </div>
+
+      <!-- JSON -->
+      <div class="tab-pane" id="tab-json">
+        <div class="json-view" id="jsonView">// Run a scan to see the JSON report here</div>
+      </div>
+
+    </div>
+  </main>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+let scanReport = null;
+let activeFilter = 'ALL';
+let activeTab = 'findings';
+
+// ── High-risk ports ────────────────────────────────────────────────────────
+const HIGH_RISK = new Set([21,23,111,135,139,445,2049,3389,5900,6379,9200,27017]);
+const PORT_NAMES = {
+  21:'FTP',22:'SSH',23:'Telnet',25:'SMTP',53:'DNS',80:'HTTP',
+  110:'POP3',111:'RPCBind',135:'MSRPC',139:'NetBIOS',143:'IMAP',
+  443:'HTTPS',445:'SMB',993:'IMAPS',995:'POP3S',1433:'MSSQL',
+  1521:'Oracle',2049:'NFS',3306:'MySQL',3389:'RDP',5432:'PgSQL',
+  5900:'VNC',6379:'Redis',8080:'HTTP-Alt',8443:'HTTPS-Alt',
+  9200:'ElasticSearch',27017:'MongoDB'
+};
+
+// ── Security helper ────────────────────────────────────────────────────────
+// Escapes HTML special characters so user-supplied / derived text can never
+// break out of innerHTML and inject markup or scripts (self-XSS).
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function targetKind(t) {
+  if (/^[\d.]+$/.test(t)) {
+    const parts = t.split('.');
+    return parts.length === 4 && parts.every(p => p && p.length <= 3 && Number(p) <= 255) ? 'ipv4' : null;
+  }
+  if (t.includes(':')) {
+    if (!/^[0-9a-fA-F:.]+$/.test(t)) return null;
+    try { new URL(`http://[${t}]/`); return 'ipv6'; } catch { return null; }
+  }
+  const label = /^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$/;
+  return t.length <= 253 && t.split('.').every(l => label.test(l)) ? 'host' : null;
+}
+
+function setInputsDisabled(disabled) {
+  document.querySelectorAll('aside input, aside select, #clearHistory, #scanBtn').forEach(el => el.disabled = disabled);
+}
+
+// ── Simulated scan engine ──────────────────────────────────────────────────
+async function runScan() {
+  if (location.protocol === 'file:') throw new Error('Run server.py, then open http://127.0.0.1:8000');
+  const request = {
+    target: el('targetInput').value.trim(),
+    start: Number(el('portStart').value || 1),
+    end: Number(el('portEnd').value || 1024),
+    modules: [['chkPorts','ports'],['chkWeakProto','weak'],['chkHeaders','headers'],['chkVersions','versions'],['chkSSL','ssl']]
+      .filter(([id]) => el(id).checked).map(([, name]) => name),
+  };
+  setInputsDisabled(true);
+  el('scanTitle').textContent = `Scanning ${request.target}`;
+  el('jsonView').textContent = '// Scan in progress…';
+  el('stopBtn').style.display = '';
+  showHint('Scan in progress. Stop it from the progress panel to change settings.');
+  ['summarySection','portsSection','emptyState','findingsWrap'].forEach(id => el(id).style.display = 'none');
+  el('statusBadge').textContent = 'SCANNING';
+  el('statusBadge').className = 'status-badge scanning';
+  el('scanProgress').classList.add('visible');
+  if (matchMedia('(max-width: 720px)').matches) setTimeout(() => document.querySelector('main').scrollIntoView(), 700);
+  clearTerminal();
+
+  const response = await fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request), signal: scanAbort.signal });
+  if (!response.ok) throw new Error((await response.json()).error);
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '', report = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    const lines = (buffer + value).split('\n');
+    buffer = lines.pop();
+    for (const line of lines) {
+      const event = JSON.parse(line);
+      if (event.error) throw new Error(event.error);
+      if (event.log) log(event.level, event.log);
+      if (event.pct !== undefined) setProgress(event.pct, event.label);
+      if (event.report) report = event.report;
+    }
+  }
+  if (!report) throw new Error('The server stopped before finishing.');
+  scanReport = report;
+  el('statusBadge').textContent = 'DONE';
+  el('statusBadge').className = 'status-badge';
+  renderResults();
+  unsaved = report.scan_time;
+  const saved = saveHistory(report);
+  refreshHistory();
+  if (!saved) el('diffNote').textContent = 'History could not be saved in this browser.';
+}
+
+// ── Renderers ──────────────────────────────────────────────────────────────
+function renderResults() {
+  const r = scanReport;
+
+  // Summary
+  document.getElementById('cntCritical').textContent = r.summary.CRITICAL||0;
+  document.getElementById('cntHigh').textContent     = r.summary.HIGH||0;
+  document.getElementById('cntMedium').textContent   = r.summary.MEDIUM||0;
+  document.getElementById('cntLow').textContent      = r.summary.LOW||0;
+  document.getElementById('summarySection').style.display = '';
+
+  // Ports
+  const portTags = document.getElementById('portTags');
+  portTags.innerHTML = r.open_ports.length
+    ? r.open_ports.map(p => {
+        const name = PORT_NAMES[p]||'?';
+        const cls  = HIGH_RISK.has(p) ? 'port-tag danger' : 'port-tag';
+        return `<span class="${cls}">${p}/${name}</span>`;
+      }).join('')
+    : `<span class="port-tag">${r.ports_scanned ? 'None found' : 'Not scanned'}</span>`;
+  document.getElementById('portsSection').style.display = '';
+
+  // Findings tab
+  document.getElementById('findingsWrap').style.display = 'flex';
+  const note = document.getElementById('skipNote');
+  note.textContent = 'Not checked: ' + r.skipped.map(x => `${x.module} (${x.reason})`).join('; ');
+  note.style.display = r.skipped.length ? '' : 'none';
+  renderFindings();
+
+  // JSON tab
+  document.getElementById('jsonView').innerHTML = syntaxHighlight(JSON.stringify(r, null, 2));
+}
+
+function renderFindings() {
+  const list = document.getElementById('findingsList');
+  list.innerHTML = '';
+  const filtered = activeFilter === 'ALL'
+    ? scanReport.findings
+    : scanReport.findings.filter(f => f.severity === activeFilter);
+
+  if (!filtered.length) {
+    list.innerHTML = `<div style="color:var(--muted);font-family:var(--mono);font-size:0.8rem;margin-top:24px">No findings for this filter.</div>`;
+    return;
+  }
+
+  filtered.forEach(f => {
+    const sev = f.severity.toLowerCase();
+    const card = document.createElement('div');
+    card.className = 'finding-card';
+    card.innerHTML = `
+      <div class="finding-header">
+        <span class="sev-badge ${sev}">${escapeHtml(f.severity)}</span>
+        <span class="cat-badge">${escapeHtml(f.category)}</span>
+        <span class="finding-title">${escapeHtml(f.title)}</span>
+      </div>
+      <div class="finding-detail">${escapeHtml(f.detail)}</div>
+      ${f.recommendation ? `<div class="finding-rec">🔧 ${escapeHtml(f.recommendation)}</div>` : ''}
+    `;
+    list.appendChild(card);
+  });
+}
+
+// ── UI Helpers ─────────────────────────────────────────────────────────────
+function switchTab(name) {
+  activeTab = name;
+  if (name === 'terminal') requestAnimationFrame(() => { const t = el('terminalLog'); t.scrollTop = t.scrollHeight; });
+  document.querySelectorAll('.tab-btn').forEach((b,i) => {
+    b.classList.toggle('active', ['findings','terminal','json'][i] === name);
+  });
+  document.querySelectorAll('.tab-pane').forEach(p => {
+    p.classList.toggle('active', p.id === `tab-${name}`);
+  });
+}
+
+function setFilter(sev, btn) {
+  activeFilter = sev;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderFindings();
+}
+
+let waveTarget = 0, waveShown = 0, waveFrame = 0;
+function setProgress(pct, label) {
+  waveTarget = pct;
+  el('progressLabel').textContent = label;
+  if (!waveFrame) waveFrame = requestAnimationFrame(animateProgress);
+}
+function animateProgress(time) {
+  if (!el('scanProgress').classList.contains('visible')) { waveFrame = 0; waveShown = 0; return; }
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  waveShown = calm ? waveTarget : waveShown + (waveTarget - waveShown) * 0.2;
+  const end = waveShown * 3;          // the drawing is 300 units wide
+  const phase = calm ? 0 : time / 150;
+  let d = '';
+  for (let x = 0; x <= end; x += 3) d += `${d ? 'L' : 'M'}${x} ${10 + 5 * Math.sin(x / 9 - phase)}`;
+  el('waveDone').setAttribute('d', d);
+  el('waveTrack').setAttribute('d', `M${end} 10 H300`);
+  el('progressPct').textContent = `${Math.round(waveShown)}%`;
+  waveFrame = requestAnimationFrame(animateProgress);
+}
+
+function log(type, msg) {
+  const term = document.getElementById('terminalLog');
+  const cursor = term.querySelector('.cursor');
+  if (cursor) cursor.remove();
+  const line = document.createElement('span');
+  line.className = `log-line ${type}`;
+  line.textContent = msg;
+  term.appendChild(line);
+  term.appendChild(document.createElement('br'));
+  const c = document.createElement('span');
+  c.className = 'cursor';
+  term.appendChild(c);
+  term.scrollTop = term.scrollHeight;
+}
+
+function clearTerminal() {
+  document.getElementById('terminalLog').innerHTML = '<span class="cursor"></span>';
+}
+
+function exportJSON() {
+  if (!scanReport) return;
+  const blob = new Blob([JSON.stringify(scanReport, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `vulnscan-${scanReport.target.replace(/:/g, '-')}-${Date.now()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  if (scanReport.scan_time === unsaved) unsaved = false;
+}
+
+function syntaxHighlight(json) {
+  // Escape markup-relevant characters first (but leave quotes alone —
+  // the regexes below rely on literal double quotes to find JSON tokens).
+  json = json.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return json.replace(/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(\.\d+)?/g,
+    (m, str, colon, bool) => {
+      if (str) return `<span class="${colon ? 'json-key' : 'json-str'}">${str}</span>${colon || ''}`;
+      return `<span class="${bool ? 'json-bool' : 'json-num'}">${m}</span>`;
+    });
+}
+
+function delay(ms) {
+  const { signal } = scanAbort;
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(signal.reason);
+    const stop = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal.removeEventListener('abort', stop); resolve(); }, ms);
+    signal.addEventListener('abort', stop, { once: true });
+  });
+}
+
+// ── Form, stop, history ──
+const el = id => document.getElementById(id);
+const KEY = 'vulnscan-history-live';
+let scanAbort = null;
+let unsaved = false;
+
+function showHint(text) { el('hint').textContent = text; }
+
+function formError() {
+  const t = el('targetInput').value.trim().replace(/\.$/, '');
+  if (!t) return 'Enter a target hostname or IP.';
+  if (!targetKind(t)) return 'Target is not a valid hostname or IP address.';
+  const [from, to] = ['portStart', 'portEnd'].map((id, i) =>
+    el(id).validity.badInput ? NaN : el(id).value === '' ? [1, 1024][i] : Number(el(id).value));
+  if (![from, to].every(n => Number.isInteger(n) && n >= 1 && n <= 65535)) return 'Ports must be whole numbers from 1 to 65535.';
+  if (from > to) return 'Start port must not be above end port.';
+  if (!document.querySelector('.checkboxes input:checked')) return 'Select at least one scan module.';
+  return '';
+}
+function refreshForm() {
+  const error = formError();
+  el('scanBtn').disabled = !!error;
+  showHint(error);
+}
+
+async function startScan() {
+  if (scanAbort) return;
+  if (formError()) return refreshForm();
+  scanAbort = new AbortController();
+  const previous = scanReport;
+  let failure = '';
+  try {
+    await runScan();
+  } catch (e) {
+    if (e.name !== 'AbortError') failure = e.message;
+    log('warn', e.name === 'AbortError' ? 'Scan stopped.' : `Scan failed: ${e.message}`);
+    el('statusBadge').textContent = 'STOPPED';
+    el('statusBadge').className = 'status-badge';
+    scanReport = previous;
+    if (previous) renderResults();
+    else { el('emptyState').style.display = ''; el('jsonView').textContent = '// Run a scan to see the JSON report here'; }
+  } finally {
+    scanAbort = null;
+    el('stopBtn').style.display = 'none';
+    el('scanProgress').classList.remove('visible');
+    setInputsDisabled(false);
+    refreshForm();
+    if (failure) showHint(failure);
+  }
+}
+
+function loadHistory() {
+  const levels = ['CRITICAL','HIGH','MEDIUM','LOW','INFO'];
+  try {
+    return (JSON.parse(localStorage.getItem(KEY)) || []).filter(r =>
+      r && typeof r.target === 'string' && r.summary && Array.isArray(r.skipped) &&
+      r.open_ports.every(Number.isInteger) && r.findings.every(f => levels.includes(f.severity)));
+  } catch { return []; }
+}
+function saveHistory(report) {
+  try { localStorage.setItem(KEY, JSON.stringify([report, ...loadHistory()].slice(0, 10))); return true; }
+  catch { return false; }
+}
+function refreshHistory() {
+  const list = loadHistory();
+  const select = el('historySelect');
+  select.replaceChildren(new Option(list.length ? 'Open a past scan…' : 'No saved scans', ''));
+  list.forEach((r, i) => select.add(new Option(`${r.target} · ${new Date(r.scan_time).toLocaleString()}`, i)));
+  el('diffNote').textContent = '';
+}
+
+el('historySelect').onchange = e => {
+  if (e.target.value === '') return;
+  const list = loadHistory(), i = Number(e.target.value);
+  scanReport = list[i];
+  el('emptyState').style.display = 'none';
+  renderResults();
+  const old = list.slice(i + 1).find(r => r.target === scanReport.target);
+  if (!old) { el('diffNote').textContent = 'No earlier scan of this target.'; return; }
+  const titles = r => r.findings.map(f => f.title);
+  const added = titles(scanReport).filter(t => !titles(old).includes(t));
+  const gone = titles(old).filter(t => !titles(scanReport).includes(t));
+  el('diffNote').textContent = [`Since the earlier scan: ${added.length} new, ${gone.length} gone`,
+    ...added.map(t => '+ ' + t), ...gone.map(t => '− ' + t)].join('\n');
+};
+el('clearHistory').onclick = () => {
+  if (!confirm('Delete all saved scans?')) return;
+  try { localStorage.removeItem(KEY); } catch {}
+  refreshHistory();
+};
+el('stopBtn').onclick = () => scanAbort && scanAbort.abort();
+document.querySelector('aside').addEventListener('input', e => {
+  if (!scanAbort && e.target.id !== 'historySelect') refreshForm();
+});
+window.addEventListener('beforeunload', e => {
+  if (unsaved || scanAbort) { e.preventDefault(); e.returnValue = ''; }
+});
+refreshHistory();
+refreshForm();   // browsers can restore old field values on reload
+
+// ── Hold-to-start wave ──
+const HOLD_MS = 1800, BACK_MS = 600;
+const waveBtn = el('scanBtn');
+let holding = false, fill = 0, frame = 0, last = 0;
+
+function drawWave(time) {
+  const level = 110 - fill * 120;   // water surface: 0 is the top of the button
+  [['waveBack', 2.5], ['waveFront', 0]].forEach(([id, shift]) => {
+    let d = 'M0 100';
+    for (let x = 0; x <= 100; x += 4) d += ` L${x} ${level + 9 * Math.sin(x / 8 + time / 160 + shift)}`;
+    el(id).setAttribute('d', fill ? d + ' L100 100 Z' : '');
+  });
+  waveBtn.classList.toggle('filling', fill > 0);
+}
+function buzz() {
+  if (!navigator.vibrate) return;
+  if (!navigator.userActivation || navigator.userActivation.hasBeenActive) navigator.vibrate(60);
+  // Phones block vibration until the first tap ends, so wait for the finger to lift.
+  else window.addEventListener('pointerup', () => navigator.vibrate(60), { once: true });
+}
+function burst() {
+  buzz();
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const r = waveBtn.getBoundingClientRect();
+  [0, 140].forEach(wait => {
+    const ring = document.createElement('div');
+    ring.className = 'burst-ring';
+    Object.assign(ring.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+    document.body.appendChild(ring);
+    ring.animate(
+      [{ transform: 'scale(1)', opacity: 0.9 }, { transform: 'scale(1.18, 1.9)', opacity: 0 }],
+      { duration: 600, delay: wait, easing: 'ease-out', fill: 'both' }
+    ).onfinish = () => ring.remove();
+  });
+}
+function step(time) {
+  const dt = Math.min(time - last, 50);
+  last = time;
+  if (waveBtn.disabled) holding = false;
+  fill = Math.max(0, Math.min(1, fill + (holding ? dt / HOLD_MS : -dt / BACK_MS)));
+  drawWave(time);
+  if (fill === 1) {                     // the only place a scan starts
+    holding = false;
+    frame = 0;
+    burst();
+    startScan().finally(() => { fill = 0; drawWave(0); });
+    return;
+  }
+  frame = holding || fill > 0 ? requestAnimationFrame(step) : 0;
+}
+function press() {
+  if (waveBtn.disabled || scanAbort) return;
+  holding = true;
+  if (!frame) { last = performance.now(); frame = requestAnimationFrame(step); }
+}
+function release() { holding = false; }
+
+waveBtn.addEventListener('pointerdown', e => { if (e.button === 0) press(); });
+waveBtn.addEventListener('pointermove', e => {   // finger slid off the button
+  const r = waveBtn.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) release();
+});
+['pointerup', 'pointercancel', 'pointerleave', 'blur'].forEach(t => waveBtn.addEventListener(t, release));
+window.addEventListener('blur', release);
+waveBtn.addEventListener('contextmenu', e => e.preventDefault());
+waveBtn.addEventListener('keydown', e => {
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); if (!e.repeat) press(); }
+});
+waveBtn.addEventListener('keyup', e => {
+  if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); release(); }
+});
+</script>
+</body>
+</html>
