@@ -165,9 +165,34 @@ def scan(target, start, end, modules, emit):
     emit({'report': report})
 
 class Handler(BaseHTTPRequestHandler):
-    def local(self):   # blocks other websites and DNS rebinding
-        host = self.headers.get('Host')
-        return host in (f'127.0.0.1:{PORT}', f'localhost:{PORT}') and self.headers.get('Origin') in (None, f'http://{host}')
+    
+    def local(self):
+        host = (self.headers.get('Host') or '').lower()
+        origin = self.headers.get('Origin')
+
+        allowed_hosts = {
+            f'127.0.0.1:{PORT}',
+            f'localhost:{PORT}'
+        }
+
+        render_host = os.environ.get(
+            'RENDER_EXTERNAL_HOSTNAME', ''
+        ).lower()
+
+        if render_host:
+            allowed_hosts.add(render_host)
+
+        if host not in allowed_hosts:
+            return False
+
+        if origin is None:
+            return self.command == 'GET'
+
+        return origin in (
+            f'http://{host}',
+            f'https://{host}'
+        )
+
 
     def reply(self, code, body, kind='application/json'):
         self.send_response(code)
