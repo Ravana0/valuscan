@@ -692,7 +692,7 @@ function setInputsDisabled(disabled) {
   document.querySelectorAll('aside input, aside select, #clearHistory, #scanBtn').forEach(el => el.disabled = disabled);
 }
 
-// ── Simulated scan engine ──────────────────────────────────────────────────
+// ── Backend scan request ───────────────────────────────────────────────────
 async function runScan() {
   if (location.protocol === 'file:') throw new Error('Run server.py, then open http://127.0.0.1:8000');
   const request = {
@@ -714,9 +714,32 @@ async function runScan() {
   if (matchMedia('(max-width: 720px)').matches) setTimeout(() => document.querySelector('main').scrollIntoView(), 700);
   clearTerminal();
 
-  const response = await fetch('/api/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request), signal: scanAbort.signal });
-  if (!response.ok) throw new Error((await response.json()).error);
+  const apiBase = API_URL.replace(/\/$/, '');
+  const response = await fetch(`${apiBase}/api/scan`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(request),
+    signal: scanAbort.signal
+  });
+
+  if (!response.ok) {
+    const contentType = response.headers.get('content-type') || '';
+    let message = `Backend returned HTTP ${response.status}`;
+    if (contentType.includes('application/json')) {
+      try {
+        const payload = await response.json();
+        if (payload.error) message = payload.error;
+      } catch {}
+    } else {
+      message += '. The API did not return JSON. Check the Render service URL and deployment.';
+    }
+    throw new Error(message);
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('application/x-ndjson')) {
+    throw new Error('Unexpected backend response format. Expected an NDJSON scan stream.');
+  }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '', report = null;
   for (;;) {
