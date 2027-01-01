@@ -165,77 +165,105 @@ def scan(target, start, end, modules, emit):
     emit({'report': report})
 
 class Handler(BaseHTTPRequestHandler):
-    
-    def local(self):
-        host = (self.headers.get('Host') or '').lower()
-        origin = self.headers.get('Origin')
+    """CORS-enabled API for the separately hosted GitHub Pages frontend."""
 
-        allowed_hosts = {
-            f'127.0.0.1:{PORT}',
-            f'localhost:{PORT}'
-        }
+    def allowed_origins(self):
+        raw = os.environ.get('FRONTEND_ORIGINS', 'https://ravana0.github.io')
+        return {item.strip().rstrip('/') for item in raw.split(',') if item.strip()}
 
-        render_host = os.environ.get(
-            'RENDER_EXTERNAL_HOSTNAME', ''
-        ).lower()
+    def origin_allowed(self):
+        origin = (self.headers.get('Origin') or '').rstrip('/')
+        return bool(origin) and origin in self.allowed_origins()
 
-        if render_host:
-            allowed_hosts.add(render_host)
-
-        if host not in allowed_hosts:
-            return False
-
-        if origin is None:
-            return self.command == 'GET'
-
-        return origin in (
-            f'http://{host}',
-            f'https://{host}'
-        )
-
+    def add_cors_headers(self):
+        origin = (self.headers.get('Origin') or '').rstrip('/')
+        if origin and origin in self.allowed_origins():
+            self.send_header('Access-Control-Allow-Origin', origin)
+            self.send_header('Vary', 'Origin')
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+            self.send_header('Access-Control-Max-Age', '600')
 
     def reply(self, code, body, kind='application/json'):
         self.send_response(code)
-        for k, v in (('Content-Type', kind), ('Content-Length', str(len(body))), ('X-Frame-Options', 'DENY')):
-            self.send_header(k, v)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Cache-Control', 'no-store')
+        self.add_cors_headers()
         self.end_headers()
         self.wfile.write(body)
 
     def fail(self, code, message):
         self.reply(code, json.dumps({'error': message}).encode())
 
+    def do_OPTIONS(self):
+        if self.path != '/api/scan':
+            return self.fail(404, 'Not found')
+        if not self.origin_allowed():
+            return self.fail(403, 'Origin is not allowed')
+        self.send_response(204)
+        self.add_cors_headers()
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
     def do_GET(self):
-        if not self.local() or self.path not in ('/', '/index.html'): return self.fail(404, 'Not found')
-        self.reply(200, Path(__file__).with_name('index.html').read_bytes(), 'text/html; charset=utf-8')
+        if self.path in ('/', '/health'):
+            return self.reply(200, json.dumps({'ok': True, 'service': 'VulnScan API'}).encode())
+        return self.fail(404, 'Not found')
 
     def do_POST(self):
-        if not self.local() or self.path != '/api/scan' or self.headers.get('Content-Type') != 'application/json':
-            return self.fail(403, 'Request refused')
+        if self.path != '/api/scan':
+            return self.fail(404, 'Not found')
+        if not self.origin_allowed():
+            return self.fail(403, 'Origin is not allowed')
+        content_type = (self.headers.get('Content-Type') or '').split(';', 1)[0].strip().lower()
+        if content_type != 'application/json':
+            return self.fail(415, 'Content-Type must be application/json')
         try:
             size = int(self.headers.get('Content-Length', 0))
-            if not 0 < size <= 4096: raise ValueError
+            if not 0 < size <= 4096:
+                raise ValueError
             req = json.loads(self.rfile.read(size))
             target = str(req['target']).strip().lower().rstrip('.')
-            start, end, modules = int(req['start']), int(req['end']), set(req['modules'])
-            if not (1 <= start <= end <= 65535 and modules): raise ValueError
-        except (ValueError, KeyError, TypeError):
-            return self.fail(400, 'Invalid request')
+            start, end = int(req['start']), int(req['end'])
+            modules = set(req['modules'])
+            valid_modules = {'ports', 'weak', 'headers', 'versions', 'ssl'}
+            if (not target or not 1 <= start <= end <= 65535 or end - start > 4095
+                    or not modules or not modules <= valid_modules):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, json.JSONDecodeError):
+            return self.fail(400, 'Invalid scan request')
+
+        # Exact allowlist only. Never use '*' or allow arbitrary public targets.
         if target not in ALLOWED:
-            return self.fail(403, f'{target} is not in ALLOWED_TARGETS. Add it only if you may test it.')
+            return self.fail(403, f'{target} is not in ALLOWED_TARGETS. Add only a system you own or are authorised to test.')
         if not SLOTS.acquire(blocking=False):
             return self.fail(429, 'Two scans are already running.')
+
         def emit(event):
             self.wfile.write((json.dumps(event) + '\n').encode())
             self.wfile.flush()
+
         try:
             self.send_response(200)
-            self.send_header('Content-Type', 'application/x-ndjson')
+            self.send_header('Content-Type', 'application/x-ndjson; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.add_cors_headers()
             self.end_headers()
-            try: scan(target, start, end, modules, emit)
-            except ConnectionError: pass          # Stop was pressed
-            except Exception as e: emit({'error': f'Scan failed: {e}'})
-        finally: SLOTS.release()
+            try:
+                scan(target, start, end, modules, emit)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as exc:
+                emit({'error': f'Scan failed: {exc}'})
+        finally:
+            SLOTS.release()
+
+    def log_message(self, fmt, *args):
+        super().log_message(fmt, *args)
 
 if __name__ == '__main__':
-    print(f'http://127.0.0.1:{PORT}  allowed targets: {", ".join(sorted(ALLOWED))}')
+    print(f'VulnScan API listening on port {PORT}; allowed targets: {", ".join(sorted(ALLOWED))}')
     ThreadingHTTPServer(('0.0.0.0', PORT), Handler).serve_forever()
